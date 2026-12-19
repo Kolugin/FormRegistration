@@ -1,238 +1,195 @@
-﻿using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.Data;
-using System.Data.OleDb;
-using System.Drawing;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using System;
 using System.Windows.Forms;
+using MyProject.Services;
 
 namespace MyProject
 {
+    /// <summary>
+    /// Форма входа и регистрации.
+    /// Подсказки в полях реализованы через встроенный PlaceholderText вместо «костылей»
+    /// с флагами-счетчиками и сменой цвета текста.
+    /// </summary>
     public partial class Form1 : Form
     {
-        int a = 0;
-        int b = 0;
-        int c1, c2, c3 = 0;
-        string d1, d2, d3 = "";
-        int x = 0;
-        string ConS = @"Provider=Microsoft.ACE.OLEDB.12.0;Data Source=|DataDirectory|\DBY.mdb";
-        private OleDbConnection dbCon;
+        private const string LoginPlaceholder = "Введите логин";
+        private const string PasswordPlaceholder = "Введите пароль";
+        private const string RepeatPasswordPlaceholder = "Повторите пароль";
+
+        private readonly AccountRepository _accounts = new AccountRepository();
+
         public Form1()
         {
             InitializeComponent();
+
+            textBox1.PlaceholderText = LoginPlaceholder;
+            textBox2.PlaceholderText = PasswordPlaceholder;
+            textBox3.PlaceholderText = RepeatPasswordPlaceholder;
+
+            // Стартовый вид: только кнопки, поля скрыты (как в дизайнере).
+            ShowLoginFields(visible: false);
+            ShowRegisterFields(visible: false);
+            checkBox1.Visible = false;
         }
 
-        private void button3_Click(object sender, EventArgs e) // Выход
+        // ---------------------------------------------------------------- Вход
+
+        private void button2_Click(object sender, EventArgs e)
         {
-            DialogResult result = MessageBox.Show("Вы действительно хотите выйти?", "Предупреждение", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            ShowLoginFields(visible: true);
+            ShowRegisterFields(visible: false);
+            checkBox1.Visible = true;
+
+            string login = textBox1.Text.Trim();
+            string password = textBox2.Text;
+
+            if (!ValidateCredentials(login, password))
+                return;
+
+            try
+            {
+                string storedHash = _accounts.GetPasswordHash(login);
+
+                if (storedHash != null && PasswordHasher.Verify(password, storedHash))
+                {
+                    MessageBox.Show("Добро пожаловать!", "Информация",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                else
+                {
+                    MessageBox.Show("Неверный логин/пароль!", "Информация",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    ClearInputs();
+                }
+            }
+            catch (Exception ex)
+            {
+                ShowDatabaseError(ex);
+            }
+        }
+
+        // -------------------------------------------------------- Регистрация
+
+        private void button1_Click(object sender, EventArgs e)
+        {
+            ShowRegisterFields(visible: true);
+            ShowLoginFields(visible: false);
+            checkBox1.Visible = false;
+
+            string login = textBox1.Text.Trim();
+            string password = textBox2.Text;
+            string repeatPassword = textBox3.Text;
+
+            if (!ValidateCredentials(login, password))
+                return;
+
+            if (password != repeatPassword)
+            {
+                MessageBox.Show("Пароли не совпадают, введите пароль заново!", "Предупреждение",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                textBox2.Clear();
+                textBox3.Clear();
+                return;
+            }
+
+            try
+            {
+                if (_accounts.GetPasswordHash(login) != null)
+                {
+                    MessageBox.Show("Логин уже занят, выберите другой!", "Предупреждение",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    textBox1.Clear();
+                    return;
+                }
+
+                _accounts.CreateAccount(login, PasswordHasher.Hash(password));
+
+                MessageBox.Show("Регистрация успешна!", "Информация",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+                ShowRegisterFields(visible: false);
+                ClearInputs();
+            }
+            catch (Exception ex)
+            {
+                ShowDatabaseError(ex);
+            }
+        }
+
+        // -------------------------------------------------------------- Выход
+
+        private void button3_Click(object sender, EventArgs e)
+        {
+            DialogResult result = MessageBox.Show("Вы действительно хотите выйти?", "Предупреждение",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+
             if (result == DialogResult.Yes)
             {
-                Application.Exit();
+                Close();
             }
         }
 
-        private void button1_Click(object sender, EventArgs e) // Регистрация
+        // ------------------------------------------- Показать/скрыть пароль
+
+        private void checkBox1_CheckedChanged(object sender, EventArgs e)
         {
-            if (a == 0)
-            {
-                c1 = 0;
-                c2 = 0;
-                c3 = 0;
-                b = 0;
-                x = 0;
-                textBox1.Visible = true;
-                textBox1.Text = "Введите логин";
-                textBox1.ForeColor = Color.Gray;
-
-                textBox2.Visible = true;
-                textBox2.UseSystemPasswordChar = false;
-                textBox2.Text = "Введите пароль";
-                textBox2.ForeColor = Color.Gray;
-
-                textBox3.Visible = true;
-                textBox3.Text = "Повторите пароль";
-                textBox3.ForeColor = Color.Gray;
-
-                checkBox1.Visible = false;
-                a = 1;
-            }
-            if (a == 1 || a>0 || a!=0)
-            {
-                if (textBox1.Text != "" && textBox1.Text != "Введите логин" || textBox2.Text != "" && textBox2.Text != "Введите пароль" || textBox3.Text != "" && textBox3.Text != "Повторите пароль")
-                {
-                    string s1 = textBox1.Text;
-                    string s2 = textBox2.Text;
-                    string q = "INSERT INTO accounts (login, pass) VALUES (@login, @pass)";
-                    if (textBox2.Text == textBox3.Text)
-                    {
-                        try
-                        {
-                            dbCon = new OleDbConnection(ConS);
-                            dbCon.Open();
-                            using (dbCon)
-                            {
-                                OleDbCommand com = new OleDbCommand(q, dbCon);
-                                com.Parameters.AddWithValue("@login", s1);
-                                com.Parameters.AddWithValue("@pass", s2);
-                                com.ExecuteNonQuery();
-                            }
-                            dbCon.Close();
-                            MessageBox.Show("Регистрация успешна!.", "Информация", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                            a = 0;
-                        }
-                        catch
-                        {
-                            MessageBox.Show("Ошибка соединения с БД!", "Предупреждение", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                            MessageBox.Show(Convert.ToString(a));
-                        }
-                    }
-                    else
-                    {
-                        MessageBox.Show("Пароли не свопадают, введите пароль заново!", "Предупреждение", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        textBox2.Text = "";
-                        textBox3.Text = "";
-                        return;
-                    }
-                }
-            }
+            textBox2.UseSystemPasswordChar = !checkBox1.Checked;
         }
 
-        private void button2_Click(object sender, EventArgs e) // Вход
+        // ------------------------------------------------------------ Служебное
+
+        private static bool ValidateCredentials(string login, string password)
         {
-            if (b == 0)
+            if (string.IsNullOrWhiteSpace(login) || login == LoginPlaceholder)
             {
-                c1 = 0;
-                c2 = 0;
-                c3 = 0;
-                a = 0;
-                x = 1;
-                textBox1.Visible = true;
-                textBox1.Text = "Введите логин";
-                textBox1.ForeColor = Color.Gray;
-
-                textBox2.Visible = true;
-                textBox2.Text = "Введите пароль";
-                textBox2.ForeColor = Color.Gray;
-
-                textBox3.Visible = false;
-                textBox3.Text = "Повторите пароль";
-                textBox3.ForeColor = Color.Gray;
-
-                checkBox1.Visible = true;
-                b = 1;
+                MessageBox.Show("Введите логин!", "Предупреждение",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
             }
-            if (b == 1 || b > 0 || b != 0)
+
+            if (string.IsNullOrWhiteSpace(password) || password == PasswordPlaceholder)
             {
-                if (textBox1.Text != "" && textBox1.Text != "Введите логин" || textBox2.Text != "" && textBox2.Text != "Введите пароль")
-                {
-                    string s1 = textBox1.Text;
-                    string s2 = textBox2.Text;
-                    string q = "SELECT COUNT(*) FROM accounts WHERE (login = \"" + s1 + "\" AND pass = \"" + s2 + "\")";
-                    if (textBox1.Text != textBox2.Text)
-                    {
-                        try
-                        {
-                            dbCon = new OleDbConnection(ConS);
-                            dbCon.Open();
-                            using (dbCon)
-                            {
-                                OleDbCommand com = new OleDbCommand(q, dbCon);
-                                string res = com.ExecuteScalar().ToString();
-                                com.ExecuteNonQuery();
-                                if (res != "0")
-                                {
-                                    MessageBox.Show("Добро пожаловать!.", "Информация", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                                }
-                                else
-                                {
-                                    MessageBox.Show("Неверный Логин/Пароль!.", "Информация", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                                    textBox1.Text = "";
-                                    textBox2.Text = "";
-                                    return;
-                                }
-                            }
-                            dbCon.Close();
-                            b = 0;
-                        }
-                        catch
-                        {
-                            MessageBox.Show("Ошибка соединения с БД!", "Предупреждение", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                            MessageBox.Show(Convert.ToString(a));
-                        }
-                    }
-                    else
-                    {
-                        MessageBox.Show("Логин и пароль не могут совпадать!", "Предупреждение", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        textBox1.Text = "";
-                        textBox2.Text = "";
-                        return;
-                    }
-                }
+                MessageBox.Show("Введите пароль!", "Предупреждение",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
             }
+
+            if (string.Equals(login, password, StringComparison.Ordinal))
+            {
+                MessageBox.Show("Логин и пароль не могут совпадать!", "Предупреждение",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+
+            return true;
         }
 
-        private void checkBox1_CheckedChanged(object sender, EventArgs e) //событие чекбокса
+        private void ShowLoginFields(bool visible)
         {
-            if (checkBox1.Checked == true && checkBox1.Visible == true)
-            {
-                textBox2.UseSystemPasswordChar = false;
-            }
-            else 
-            {
-                textBox2.UseSystemPasswordChar = true;
-            }
-        }
-        //-----------------------------------------------------------------------События текстбоксов 1 2 3
-        private void textBox1_MouseClick(object sender, MouseEventArgs e)
-        {
-            if (c1 == 0)
-            {
-                textBox1.Text = "";
-                textBox1.ForeColor = Color.Black;
-                c1 = 1;
-            }
-            if (c1 == 1 || c1>0 || c1!=0)
-            {
-                d1 = textBox1.Text;
-                textBox1.Text = d1;
-            }
+            textBox1.Visible = visible;
+            textBox2.Visible = visible;
         }
 
-        private void textBox2_MouseClick(object sender, MouseEventArgs e)
+        private void ShowRegisterFields(bool visible)
         {
-            if (c2 == 0)
-            {
-                textBox2.Text = "";
-                textBox2.ForeColor = Color.Black;
-                c2 = 1;
-            }
-            if (c2 == 1 || c2 > 0 || c2 != 0)
-            {
-                d2 = textBox2.Text;
-                textBox2.Text = d2;
-            }
-            if (x == 1)
-            {
-                textBox2.UseSystemPasswordChar = true;
-            }
+            textBox1.Visible = visible;
+            textBox2.Visible = visible;
+            textBox3.Visible = visible;
         }
 
-        private void textBox3_MouseClick(object sender, MouseEventArgs e)
+        private void ClearInputs()
         {
-            if (c3 == 0)
-            {
-                textBox3.Text = "";
-                textBox3.ForeColor = Color.Black;
-                c3 = 1;
-            }
-            if (c3 == 1 || c3 > 0 || c3 != 0)
-            {
-                d3 = textBox3.Text;
-                textBox3.Text = d3;
-            }
+            textBox1.Clear();
+            textBox2.Clear();
+            textBox3.Clear();
+        }
+
+        private static void ShowDatabaseError(Exception ex)
+        {
+            // Логируем подробности в Output (для отладки), пользователю показываем только общий текст.
+            System.Diagnostics.Debug.WriteLine($"Ошибка БД: {ex}");
+
+            MessageBox.Show("Ошибка соединения с БД!", "Предупреждение",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 }
